@@ -17,6 +17,10 @@ import org.testcontainers.utility.DockerImageName;
 import io.kestra.core.junit.annotations.KestraTest;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContextFactory;
+import io.kestra.plugin.quickwit.index.Create;
+import io.kestra.plugin.quickwit.index.Delete;
+import io.kestra.plugin.quickwit.index.Get;
+import io.kestra.plugin.quickwit.index.Update;
 import io.kestra.plugin.quickwit.ingest.Commit;
 import io.kestra.plugin.quickwit.ingest.Ingest;
 import io.kestra.plugin.quickwit.search.Search;
@@ -27,6 +31,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assumptions.abort;
 
 /**
@@ -34,18 +39,18 @@ import static org.junit.jupiter.api.Assumptions.abort;
  *
  * <p>WireMock covers every task including the error paths, but stubs cannot catch API drift (endpoint
  * shapes, commit visibility, sort and timestamp semantics). This single test creates an index, ingests
- * two documents with {@code FORCE} commit and reads them back, proving the wiring against Quickwit
- * itself.
+ * two documents with {@code FORCE} commit and reads them back. It then updates the retention policy
+ * and verifies that omitting retention on a subsequent update clears it.
  *
  * <p>The test starts its own container, so it needs Docker. Where Docker is unavailable (or
- * {@code QUICKWIT_IT_URL} points at an already running node, e.g.
+ * {@code QUICKWIT_IT_URL} points at an already running Quickwit 0.9+ node, e.g.
  * {@code QUICKWIT_IT_URL=http://localhost:7280}) the container is skipped and the given node is used
  * instead; when neither is available the test aborts instead of failing.
  */
 @KestraTest
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class QuickwitContainerTest {
-    private static final GenericContainer<?> QUICKWIT = new GenericContainer<>(DockerImageName.parse("quickwit/quickwit:0.8.2"))
+    private static final GenericContainer<?> QUICKWIT = new GenericContainer<>(DockerImageName.parse("quickwit/quickwit:v0.9.3"))
         .withCommand("run")
         .withEnv("QW_CLUSTER_ID", "quickwit-it")
         .withEnv("QW_NODE_ID", "quickwit-node-1")
@@ -83,31 +88,33 @@ class QuickwitContainerTest {
     }
 
     @Test
-    void ingestThenSearchRoundTrip() throws Exception {
+    void ingestSearchAndUpdateRoundTrip() throws Exception {
         String index = "kestra-it-" + UUID.randomUUID().toString().substring(0, 8).toLowerCase();
         var runContext = runContextFactory.of();
 
+        Property<Map<String, Object>> docMapping = Property.ofValue(Map.of(
+            "mode", "lenient",
+            "timestamp_field", "timestamp",
+            "field_mappings", List.of(
+                Map.of(
+                    "name", "timestamp",
+                    "type", "datetime",
+                    "input_formats", List.of("unix_timestamp"),
+                    "output_format", "unix_timestamp_secs",
+                    "fast", true
+                ),
+                Map.of("name", "severity", "type", "text", "fast", true),
+                Map.of("name", "message", "type", "text")
+            )
+        ));
+        Property<Map<String, Object>> searchSettings = Property.ofValue(Map.of("default_search_fields", List.of("message")));
         try {
-            var created = io.kestra.plugin.quickwit.index.Create.builder()
+            var created = Create.builder()
                 .url(Property.ofValue(baseUrl))
                 .index(Property.ofValue(index))
                 .configVersion(Property.ofValue("0.8"))
-                .docMapping(Property.ofValue(Map.of(
-                    "mode", "lenient",
-                    "timestamp_field", "timestamp",
-                    "field_mappings", List.of(
-                        Map.of(
-                            "name", "timestamp",
-                            "type", "datetime",
-                            "input_formats", List.of("unix_timestamp"),
-                            "output_format", "unix_timestamp_secs",
-                            "fast", true
-                        ),
-                        Map.of("name", "severity", "type", "text", "fast", true),
-                        Map.of("name", "message", "type", "text")
-                    )
-                )))
-                .searchSettings(Property.ofValue(Map.of("default_search_fields", List.of("message"))))
+                .docMapping(docMapping)
+                .searchSettings(searchSettings)
                 .build()
                 .run(runContext);
             assertThat(created.getIndex(), is(index));
@@ -123,9 +130,7 @@ class QuickwitContainerTest {
                 )))
                 .build()
                 .run(runContext);
-            // the live API only guarantees num_docs_for_processing on success; the ingested /
-            // rejected counters appear in the stubs but Quickwit 0.8.2 omits them here, so the
-            // searchable-documents assertion below is the real proof the ingest landed
+            // The live API can omit ingested and rejected counts. Search verifies commit visibility.
             assertThat(ingested.getNumDocsForProcessing(), is(2L));
 
             // even with FORCE the commit is asynchronous: poll until both documents are searchable
@@ -147,9 +152,31 @@ class QuickwitContainerTest {
             assertThat(found != null, is(true));
             assertThat(found.getTotal(), is(greaterThanOrEqualTo(2L)));
             assertThat(found.getRows(), hasSize(greaterThanOrEqualTo(2)));
+
+            var update = Update.builder()
+                .url(Property.ofValue(baseUrl))
+                .index(Property.ofValue(index))
+                .configVersion(Property.ofValue("0.8"))
+                .docMapping(docMapping)
+                .searchSettings(searchSettings);
+            var get = Get.builder()
+                .url(Property.ofValue(baseUrl))
+                .index(Property.ofValue(index))
+                .build();
+
+            var updated = update.retention(Property.ofValue(Map.of("period", "30 days", "schedule", "@daily")))
+                .build()
+                .run(runContext);
+            assertThat(updated.getIndexUid(), is(created.getIndexUid()));
+            var updatedConfig = get.run(runContext).getMetadata().getIndexConfig();
+            assertThat(updatedConfig.get("retention"), is(Map.of("period", "30 days", "schedule", "@daily")));
+
+            update.retention(null).build().run(runContext);
+            var clearedConfig = get.run(runContext).getMetadata().getIndexConfig();
+            assertThat(clearedConfig.get("retention"), is(nullValue()));
         } finally {
             try {
-                io.kestra.plugin.quickwit.index.Delete.builder()
+                Delete.builder()
                     .url(Property.ofValue(baseUrl))
                     .index(Property.ofValue(index))
                     .build()

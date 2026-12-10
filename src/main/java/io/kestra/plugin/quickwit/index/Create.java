@@ -1,8 +1,5 @@
 package io.kestra.plugin.quickwit.index;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
-
 import io.kestra.core.http.HttpRequest;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
@@ -13,7 +10,6 @@ import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.quickwit.models.IndexMetadata;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.NotNull;
 import lombok.Builder;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
@@ -86,7 +82,7 @@ import lombok.experimental.SuperBuilder;
         )
     }
 )
-public class Create extends AbstractQuickwitIndex implements RunnableTask<Create.Output> {
+public class Create extends AbstractQuickwitIndexConfiguration implements RunnableTask<Create.Output> {
     @Schema(
         title = "Configuration format version",
         description = """
@@ -100,78 +96,11 @@ public class Create extends AbstractQuickwitIndex implements RunnableTask<Create
     @PluginProperty(group = "main")
     private Property<String> configVersion;
 
-    @Schema(
-        title = "Doc mapping",
-        description = """
-            Doc mapping of the index: how documents are parsed and which fields are indexed and fast.
-            See the [doc mapping documentation](https://quickwit.io/docs/configuration/index-config#doc-mapping).
-            """
-    )
-    @NotNull
-    @PluginProperty(group = "main")
-    private Property<Map<String, Object>> docMapping;
-
-    @Schema(
-        title = "Index URI",
-        description = """
-            Storage URI holding the index files, for example `s3://my-bucket/logs`.
-            Defaults to `{default_index_root_uri}/{index}` on the Quickwit side.
-            """
-    )
-    @PluginProperty(group = "main")
-    private Property<String> indexUri;
-
-    @Schema(
-        title = "Indexing settings",
-        description = """
-            Merge policy and commit settings of the index.
-            See [indexing settings](https://quickwit.io/docs/configuration/index-config#indexing-settings).
-            """
-    )
-    @PluginProperty(group = "advanced")
-    private Property<Map<String, Object>> indexingSettings;
-
-    @Schema(
-        title = "Search settings",
-        description = """
-            Search settings of the index, for example `default_search_fields`.
-            See [search settings](https://quickwit.io/docs/configuration/index-config#search-settings).
-            """
-    )
-    @PluginProperty(group = "advanced")
-    private Property<Map<String, Object>> searchSettings;
-
-    @Schema(
-        title = "Retention",
-        description = """
-            Retention policy of the index, for example `{period: "30 days", schedule: "@daily"}`.
-            See [retention policy](https://quickwit.io/docs/configuration/index-config#retention-policy).
-            """
-    )
-    @PluginProperty(group = "advanced")
-    private Property<Map<String, Object>> retention;
-
     @Override
     public Create.Output run(RunContext runContext) throws Exception {
         String rIndex = required(runContext, getIndex(), "index");
-        Map<String, Object> docMapping = requiredMap(
-            runContext,
-            this.docMapping,
-            "docMapping",
-            "https://quickwit.io/docs/configuration/index-config#doc-mapping"
-        );
-
-        // LinkedHashMap keeps the payload readable in logs and in the Quickwit API playground.
-        Map<String, Object> configuration = new LinkedHashMap<>();
-        putIfPresent(configuration, "version", runContext.render(this.configVersion).as(String.class).orElse(null));
-        configuration.put("index_id", rIndex);
-        putIfPresent(configuration, "index_uri", runContext.render(this.indexUri).as(String.class).orElse(null));
-        configuration.put("doc_mapping", docMapping);
-        putIfPresent(configuration, "indexing_settings", runContext.render(this.indexingSettings).asMap(String.class, Object.class));
-        putIfPresent(configuration, "search_settings", runContext.render(this.searchSettings).asMap(String.class, Object.class));
-        putIfPresent(configuration, "retention", runContext.render(this.retention).asMap(String.class, Object.class));
-
-        HttpRequest request = request(runContext, "POST", "indexes", HttpRequest.JsonRequestBody.of(configuration)).build();
+        String version = runContext.render(this.configVersion).as(String.class).orElse(null);
+        HttpRequest request = request(runContext, "POST", "indexes", indexConfiguration(runContext, rIndex, version)).build();
 
         IndexMetadata metadata;
         try (var client = client(runContext)) {

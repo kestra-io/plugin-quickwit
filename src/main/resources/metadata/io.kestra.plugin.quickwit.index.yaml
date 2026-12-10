@@ -4,8 +4,8 @@
 group: io.kestra.plugin.quickwit.index
 name: "index"
 title: "Quickwit Indexes"
-description: "Create, inspect, clear and delete Quickwit indexes, and manage their doc mapping and retention policy."
-body: ""
+description: "Create, update, inspect, clear and delete Quickwit indexes."
+body: "Use Update with Quickwit 0.9 or later to replace an existing index configuration, including its doc mapping, search settings, and retention policy."
 videos: []
 createdBy: "Kestra Core Team"
 managedBy: "Kestra Core Team"

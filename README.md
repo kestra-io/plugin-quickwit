@@ -51,7 +51,7 @@ Tasks live under `io.kestra.plugin.quickwit`, grouped by subpackage:
 |---|---|
 | `search` | `Search`, `Trigger` |
 | `ingest` | `Ingest` |
-| `index` | `Create`, `Get`, `List`, `Delete`, `Clear` |
+| `index` | `Create`, `Update`, `Get`, `List`, `Delete`, `Clear` |
 | `source` | `Create`, `Toggle`, `Delete`, `ResetCheckpoint` |
 | `deletetask` | `Create`, `List` |
 
