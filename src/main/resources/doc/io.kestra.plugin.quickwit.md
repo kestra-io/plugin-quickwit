@@ -10,7 +10,7 @@ delete tasks without hand-written HTTP calls.
 |---|---|
 | `search` | `Search`, `Trigger` |
 | `ingest` | `Ingest` |
-| `index` | `Create`, `Get`, `List`, `Delete`, `Clear` |
+| `index` | `Create`, `Update`, `Get`, `List`, `Delete`, `Clear` |
 | `source` | `Create`, `Toggle`, `Delete`, `ResetCheckpoint` |
 | `deletetask` | `Create`, `List` |
 
@@ -155,8 +155,12 @@ tasks:
       schedule: "@daily"
 ```
 
-`configVersion` is named that way because `version` is reserved by Kestra to pin a plugin version. It must match the version
-of your Quickwit cluster.
+`configVersion` identifies the Quickwit index configuration format. Kestra reserves `version` to pin a plugin version.
+
+Use `index.Update` with Quickwit 0.9 or later to replace an index configuration in place. Supply the complete configuration,
+including every setting you want to keep. Omitted settings reset to their defaults, and omitting `retention` clears the
+retention policy. An existing index keeps its storage URI and previously indexed data. Set `create: true` to create the
+index when it is missing. [Quickwit Update API](https://quickwit.io/docs/reference/rest-api#update-an-index)
 
 `Clear` drops every split and resets the source checkpoints while keeping the definition; `Delete` removes the index and its
 split files for good.

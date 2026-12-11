@@ -23,7 +23,8 @@ Single-module plugin. Source packages under `io.kestra.plugin`:
   `models` (API response POJOs)
 - `quickwit.search` — `Search`, `Trigger`
 - `quickwit.ingest` — `Ingest`, `Commit`
-- `quickwit.index` — `Create`, `Get`, `List`, `Delete`, `Clear`, `AbstractQuickwitIndex`
+- `quickwit.index` — `Create`, `Update`, `Get`, `List`, `Delete`, `Clear`, `AbstractQuickwitIndex`,
+  `AbstractQuickwitIndexConfiguration`, `IndexConfigurationOutput`
 - `quickwit.source` — `Create`, `Toggle`, `Delete`, `ResetCheckpoint`, `AbstractQuickwitSource`
 - `quickwit.deletetask` — `Create`, `List`
 
@@ -55,6 +56,7 @@ consequences worth knowing before changing `QuickwitService`:
 - `io.kestra.plugin.quickwit.search.Trigger` — polling trigger, watermark in the namespace KV Store
 - `io.kestra.plugin.quickwit.ingest.Ingest` — sends documents as NDJSON, with `AUTO`/`WAIT_FOR`/`FORCE` commit
 - `io.kestra.plugin.quickwit.index.Create` — creates an index from a doc mapping
+- `io.kestra.plugin.quickwit.index.Update` — replaces an index configuration in place on Quickwit 0.9 or later
 - `io.kestra.plugin.quickwit.index.Clear` — drops splits and resets checkpoints, keeping the definition
 - `io.kestra.plugin.quickwit.source.Toggle` — pauses and resumes indexing without losing the checkpoint
 - `io.kestra.plugin.quickwit.deletetask.Create` — queues a delete-by-query task
@@ -99,9 +101,10 @@ plugin-quickwit/
   metadata file, which is why `META-004` is disabled in `build.gradle`; the invariant it would have
   checked is enforced by `MetadataConsistencyTest`.
 - Tests use WireMock (`org.wiremock:wiremock-jetty12`) with `@KestraTest`; no live Quickwit is needed.
-  `QuickwitContainerTest` is the one exception: a single create-ingest-search round-trip against a real
-  node via Testcontainers, aborting where Docker is unavailable. Point `QUICKWIT_IT_URL` at a running
-  node (e.g. `http://localhost:7280`) to run it without Docker.
+  `QuickwitContainerTest` is the one exception: it creates an index, ingests and searches documents,
+  then updates and clears the retention policy on a Quickwit 0.9.3 node via Testcontainers. It aborts
+  where Docker is unavailable. Point `QUICKWIT_IT_URL` at a running Quickwit 0.9 or later node
+  (e.g. `http://localhost:7280`) to run it without Docker.
   Do not name a test method after a WireMock DSL method (`get`, `delete`, `list`): it hides the
   static import and the DSL call silently resolves to the test method.
 - Run `./gradlew build` before pushing. It runs `lintPluginDocs`, the tests and JaCoCo.

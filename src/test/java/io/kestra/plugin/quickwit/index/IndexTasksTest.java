@@ -13,6 +13,7 @@ import io.kestra.plugin.quickwit.AbstractQuickwitTest;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.delete;
 import static com.github.tomakehurst.wiremock.client.WireMock.deleteRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
@@ -21,6 +22,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.put;
 import static com.github.tomakehurst.wiremock.client.WireMock.putRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -91,7 +93,7 @@ class IndexTasksTest extends AbstractQuickwitTest {
             .run(runContextFactory.of());
 
         verify(postRequestedFor(urlPathEqualTo("/api/v1/indexes"))
-            .withRequestBody(com.github.tomakehurst.wiremock.client.WireMock.equalToJson("""
+            .withRequestBody(equalToJson("""
                 {
                   "version": "0.8",
                   "index_id": "app-logs",
@@ -117,6 +119,97 @@ class IndexTasksTest extends AbstractQuickwitTest {
 
         var thrown = assertThrows(IllegalArgumentException.class, () -> task.run(runContextFactory.of()));
         assertThat(thrown.getMessage(), containsString("`docMapping` is required"));
+    }
+
+    @Test
+    void updatesIndexWithTheFullConfiguration(WireMockRuntimeInfo wireMock) throws Exception {
+        var path = "/api/v1/indexes/app-logs";
+        stubFor(put(urlEqualTo(path)).willReturn(okJson(INDEX_METADATA)));
+
+        var output = Update.builder()
+            .url(Property.ofValue(url(wireMock)))
+            .index(Property.ofValue("app-logs"))
+            .configVersion(Property.ofValue("0.8"))
+            .docMapping(Property.ofValue(DOC_MAPPING))
+            .indexUri(Property.ofValue("s3://my-bucket/logs"))
+            .indexingSettings(Property.ofValue(Map.of("commit_timeout_secs", 15)))
+            .searchSettings(Property.ofValue(Map.of("default_search_fields", List.of("message"))))
+            .retention(Property.ofValue(Map.of("period", "30 days", "schedule", "@daily")))
+            .build()
+            .run(runContextFactory.of());
+
+        assertThat(output.getIndex(), is("app-logs"));
+        assertThat(output.getIndexUid(), is("app-logs:01H000000000000000000"));
+        assertThat(output.getCreateTimestamp(), is(1700000000L));
+        assertThat(output.getMetadata().getIndexConfig().get("index_id"), is("app-logs"));
+
+        verify(putRequestedFor(urlEqualTo(path))
+            .withRequestBody(equalToJson("""
+                {
+                  "version": "0.8",
+                  "index_id": "app-logs",
+                  "index_uri": "s3://my-bucket/logs",
+                  "doc_mapping": {
+                    "timestamp_field": "timestamp",
+                    "field_mappings": [
+                      {"name": "timestamp", "type": "datetime", "fast": true},
+                      {"name": "message", "type": "text"}
+                    ]
+                  },
+                  "indexing_settings": {"commit_timeout_secs": 15},
+                  "search_settings": {"default_search_fields": ["message"]},
+                  "retention": {"period": "30 days", "schedule": "@daily"}
+                }
+                """)));
+    }
+
+    @Test
+    void updateCanCreateAnIndexAndOmitsUnsetRetention(WireMockRuntimeInfo wireMock) throws Exception {
+        var path = "/api/v1/indexes/app-logs?create=true";
+        stubFor(put(urlEqualTo(path)).willReturn(okJson(INDEX_METADATA)));
+
+        Update.builder()
+            .url(Property.ofValue(url(wireMock)))
+            .index(Property.ofValue("app-logs"))
+            .configVersion(Property.ofValue("0.8"))
+            .docMapping(Property.ofValue(DOC_MAPPING))
+            .create(Property.ofValue(true))
+            .build()
+            .run(runContextFactory.of());
+
+        verify(putRequestedFor(urlEqualTo(path))
+            .withRequestBody(equalToJson("""
+                {
+                  "version": "0.8",
+                  "index_id": "app-logs",
+                  "doc_mapping": {
+                    "timestamp_field": "timestamp",
+                    "field_mappings": [
+                      {"name": "timestamp", "type": "datetime", "fast": true},
+                      {"name": "message", "type": "text"}
+                    ]
+                  }
+                }
+                """)));
+    }
+
+    @Test
+    void updateSurfacesTheQuickwitErrorOnAMissingIndex(WireMockRuntimeInfo wireMock) {
+        stubFor(put(urlEqualTo("/api/v1/indexes/app-logs"))
+            .willReturn(okJson("""
+                {"message": "Index app-logs does not exist"}
+                """).withStatus(404)));
+
+        var task = Update.builder()
+            .url(Property.ofValue(url(wireMock)))
+            .index(Property.ofValue("app-logs"))
+            .configVersion(Property.ofValue("0.8"))
+            .docMapping(Property.ofValue(DOC_MAPPING))
+            .build();
+
+        var thrown = assertThrows(IllegalStateException.class, () -> task.run(runContextFactory.of()));
+
+        assertThat(thrown.getMessage(), is("Quickwit update of index 'app-logs' failed with HTTP 404: Index app-logs does not exist"));
     }
 
     @Test
