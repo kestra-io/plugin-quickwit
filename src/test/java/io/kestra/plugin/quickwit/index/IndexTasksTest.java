@@ -123,7 +123,7 @@ class IndexTasksTest extends AbstractQuickwitTest {
 
     @Test
     void updatesIndexWithTheFullConfiguration(WireMockRuntimeInfo wireMock) throws Exception {
-        String path = "/api/v1/indexes/app-logs";
+        var path = "/api/v1/indexes/app-logs";
         stubFor(put(urlEqualTo(path)).willReturn(okJson(INDEX_METADATA)));
 
         var output = Update.builder()
@@ -165,7 +165,7 @@ class IndexTasksTest extends AbstractQuickwitTest {
 
     @Test
     void updateCanCreateAnIndexAndOmitsUnsetRetention(WireMockRuntimeInfo wireMock) throws Exception {
-        String path = "/api/v1/indexes/app-logs?create=true";
+        var path = "/api/v1/indexes/app-logs?create=true";
         stubFor(put(urlEqualTo(path)).willReturn(okJson(INDEX_METADATA)));
 
         Update.builder()

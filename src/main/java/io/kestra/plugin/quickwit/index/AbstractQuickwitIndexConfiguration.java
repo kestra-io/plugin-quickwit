@@ -84,7 +84,7 @@ public abstract class AbstractQuickwitIndexConfiguration extends AbstractQuickwi
             "https://quickwit.io/docs/configuration/index-config#doc-mapping"
         );
 
-        Map<String, Object> configuration = new LinkedHashMap<>();
+        var configuration = new LinkedHashMap<String, Object>();
         putIfPresent(configuration, "version", version);
         configuration.put("index_id", index);
         putIfPresent(configuration, "index_uri", runContext.render(this.indexUri).as(String.class).orElse(null));
