@@ -77,7 +77,7 @@ public abstract class AbstractQuickwitIndexConfiguration extends AbstractQuickwi
 
     protected HttpRequest.JsonRequestBody indexConfiguration(RunContext runContext, String index, String version)
         throws IllegalVariableEvaluationException {
-        Map<String, Object> docMapping = requiredMap(
+        var rDocMapping = requiredMap(
             runContext,
             this.docMapping,
             "docMapping",
@@ -88,7 +88,7 @@ public abstract class AbstractQuickwitIndexConfiguration extends AbstractQuickwi
         putIfPresent(configuration, "version", version);
         configuration.put("index_id", index);
         putIfPresent(configuration, "index_uri", runContext.render(this.indexUri).as(String.class).orElse(null));
-        configuration.put("doc_mapping", docMapping);
+        configuration.put("doc_mapping", rDocMapping);
         putIfPresent(configuration, "indexing_settings", runContext.render(this.indexingSettings).asMap(String.class, Object.class));
         putIfPresent(configuration, "search_settings", runContext.render(this.searchSettings).asMap(String.class, Object.class));
         putIfPresent(configuration, "retention", runContext.render(this.retention).asMap(String.class, Object.class));

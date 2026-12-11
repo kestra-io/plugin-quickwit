@@ -2,7 +2,6 @@ package io.kestra.plugin.quickwit.index;
 
 import java.util.Map;
 
-import io.kestra.core.http.HttpRequest;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.annotations.PluginProperty;
@@ -80,10 +79,13 @@ import lombok.experimental.SuperBuilder;
         )
     }
 )
-public class Update extends AbstractQuickwitIndexConfiguration implements RunnableTask<Update.Output> {
+public class Update extends AbstractQuickwitIndexConfiguration implements RunnableTask<IndexConfigurationOutput> {
     @Schema(
         title = "Configuration format version",
-        description = "Quickwit index configuration format version, for example `0.8`. Sent as `version` in the request."
+        description = """
+            Quickwit index configuration format version, for example `0.8`.
+            Sent as `version` in the request.
+            """
     )
     @NotNull
     @PluginProperty(group = "main")
@@ -91,64 +93,32 @@ public class Update extends AbstractQuickwitIndexConfiguration implements Runnab
 
     @Schema(
         title = "Create the index if missing",
-        description = "If true, create the index when it does not exist. By default, a missing index causes the update to fail."
+        description = """
+            If true, create the index when it does not exist.
+            By default, a missing index causes the update to fail.
+            """
     )
     @Builder.Default
     @PluginProperty(group = "advanced")
     private Property<Boolean> create = Property.ofValue(false);
 
     @Override
-    public Update.Output run(RunContext runContext) throws Exception {
-        String rIndex = required(runContext, getIndex(), "index");
-        String version = required(runContext, this.configVersion, "configVersion");
-        boolean createIfMissing = runContext.render(this.create).as(Boolean.class).orElse(false);
-        Map<String, Boolean> query = createIfMissing ? Map.of("create", true) : Map.of();
-        HttpRequest request = request(
+    public IndexConfigurationOutput run(RunContext runContext) throws Exception {
+        var rIndex = required(runContext, getIndex(), "index");
+        var rVersion = required(runContext, this.configVersion, "configVersion");
+        var rCreate = runContext.render(this.create).as(Boolean.class).orElse(false);
+        Map<String, Boolean> query = rCreate ? Map.of("create", true) : Map.of();
+        var request = request(
             runContext,
             "PUT",
             "indexes/" + pathSegment(rIndex),
             query,
-            indexConfiguration(runContext, rIndex, version)
+            indexConfiguration(runContext, rIndex, rVersion)
         ).build();
 
-        IndexMetadata metadata;
         try (var client = client(runContext)) {
-            metadata = execute(client, request, IndexMetadata.class, "update of index '" + rIndex + "'");
+            var metadata = execute(client, request, IndexMetadata.class, "update of index '" + rIndex + "'");
+            return new IndexConfigurationOutput(rIndex, metadata);
         }
-
-        return Output.builder()
-            .index(rIndex)
-            .indexUid(metadata.getIndexUid())
-            .createTimestamp(metadata.getCreateTimestamp())
-            .metadata(metadata)
-            .build();
-    }
-
-    @Builder
-    @Getter
-    public static class Output implements io.kestra.core.models.tasks.Output {
-        @Schema(
-            title = "Index ID",
-            description = "ID of the updated index."
-        )
-        private String index;
-
-        @Schema(
-            title = "Index UID",
-            description = "Server-generated unique identifier of the index."
-        )
-        private String indexUid;
-
-        @Schema(
-            title = "Creation timestamp",
-            description = "Creation timestamp of the index, in seconds."
-        )
-        private Long createTimestamp;
-
-        @Schema(
-            title = "Index metadata",
-            description = "Full metadata of the index, including its effective configuration and sources."
-        )
-        private IndexMetadata metadata;
     }
 }

@@ -1,6 +1,5 @@
 package io.kestra.plugin.quickwit.index;
 
-import io.kestra.core.http.HttpRequest;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.annotations.PluginProperty;
@@ -10,7 +9,6 @@ import io.kestra.core.runners.RunContext;
 import io.kestra.plugin.quickwit.models.IndexMetadata;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import lombok.Builder;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -82,64 +80,26 @@ import lombok.experimental.SuperBuilder;
         )
     }
 )
-public class Create extends AbstractQuickwitIndexConfiguration implements RunnableTask<Create.Output> {
+public class Create extends AbstractQuickwitIndexConfiguration implements RunnableTask<IndexConfigurationOutput> {
     @Schema(
         title = "Configuration format version",
         description = """
-            Version of the index configuration format, which must match the version of your Quickwit
-            cluster, for example `0.8`.
-
-            Named `configVersion` and not `version` because `version` is reserved by Kestra to pin a
-            plugin version.
+            Quickwit index configuration format version, for example `0.8`.
+            Sent as `version` in the request.
             """
     )
     @PluginProperty(group = "main")
     private Property<String> configVersion;
 
     @Override
-    public Create.Output run(RunContext runContext) throws Exception {
-        String rIndex = required(runContext, getIndex(), "index");
-        String version = runContext.render(this.configVersion).as(String.class).orElse(null);
-        HttpRequest request = request(runContext, "POST", "indexes", indexConfiguration(runContext, rIndex, version)).build();
+    public IndexConfigurationOutput run(RunContext runContext) throws Exception {
+        var rIndex = required(runContext, getIndex(), "index");
+        var rVersion = runContext.render(this.configVersion).as(String.class).orElse(null);
+        var request = request(runContext, "POST", "indexes", indexConfiguration(runContext, rIndex, rVersion)).build();
 
-        IndexMetadata metadata;
         try (var client = client(runContext)) {
-            metadata = execute(client, request, IndexMetadata.class, "creation of index '" + rIndex + "'");
+            var metadata = execute(client, request, IndexMetadata.class, "creation of index '" + rIndex + "'");
+            return new IndexConfigurationOutput(rIndex, metadata);
         }
-
-        return Output.builder()
-            .index(rIndex)
-            .indexUid(metadata.getIndexUid())
-            .createTimestamp(metadata.getCreateTimestamp())
-            .metadata(metadata)
-            .build();
-    }
-
-    @Builder
-    @Getter
-    public static class Output implements io.kestra.core.models.tasks.Output {
-        @Schema(
-            title = "Index ID",
-            description = "ID of the created index."
-        )
-        private String index;
-
-        @Schema(
-            title = "Index UID",
-            description = "Server-generated unique identifier of the created index."
-        )
-        private String indexUid;
-
-        @Schema(
-            title = "Creation timestamp",
-            description = "Creation timestamp of the index, in seconds."
-        )
-        private Long createTimestamp;
-
-        @Schema(
-            title = "Index metadata",
-            description = "Full metadata of the created index, including its effective configuration and sources."
-        )
-        private IndexMetadata metadata;
     }
 }

@@ -194,6 +194,25 @@ class IndexTasksTest extends AbstractQuickwitTest {
     }
 
     @Test
+    void updateSurfacesTheQuickwitErrorOnAMissingIndex(WireMockRuntimeInfo wireMock) {
+        stubFor(put(urlEqualTo("/api/v1/indexes/app-logs"))
+            .willReturn(okJson("""
+                {"message": "Index app-logs does not exist"}
+                """).withStatus(404)));
+
+        var task = Update.builder()
+            .url(Property.ofValue(url(wireMock)))
+            .index(Property.ofValue("app-logs"))
+            .configVersion(Property.ofValue("0.8"))
+            .docMapping(Property.ofValue(DOC_MAPPING))
+            .build();
+
+        var thrown = assertThrows(IllegalStateException.class, () -> task.run(runContextFactory.of()));
+
+        assertThat(thrown.getMessage(), is("Quickwit update of index 'app-logs' failed with HTTP 404: Index app-logs does not exist"));
+    }
+
+    @Test
     void readsIndex(WireMockRuntimeInfo wireMock) throws Exception {
         stubFor(get(urlPathEqualTo("/api/v1/indexes/app-logs")).willReturn(okJson(INDEX_METADATA)));
 
